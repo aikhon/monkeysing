@@ -1,0 +1,12 @@
+# secrets: your own Yandex token lives only in backend/.env
+.env
+.venv/
+__pycache__/
+
+node_modules/
+dist/
+*.log
+
+# never commit lyrics or audio
+*.mp3
+*.lrc
