@@ -1,6 +1,6 @@
 # karaoke-api
 
-Self-hosted helper service for the karaoke typing mode: it proxies
+The monkeysing backend: a self-hosted helper service that proxies
 [Yandex Music](https://music.yandex.ru) through the unofficial
 [`yandex-music`](https://github.com/MarshalX/yandex-music-api) library and
 [LRCLIB](https://lrclib.net) for synced lyrics.
