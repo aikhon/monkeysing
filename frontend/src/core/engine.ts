@@ -38,7 +38,10 @@ export interface GameLine {
 
 export interface Stats {
   wpm: number;
+  /** song accuracy: correct / (correct + errors + missed), so skipped lines count */
   acc: number;
+  /** keystroke accuracy like monkeytype: correct / (correct + errors) */
+  keyAcc: number;
 }
 
 export interface Sample {
@@ -154,9 +157,11 @@ export class Engine {
   stats(now: number): Stats {
     const mins = Math.max(now - this.startT, 1) / 60;
     const typed = this.correct + this.errors;
+    const due = typed + this.missed;
     return {
       wpm: Math.max(0, Math.round(this.correct / 5 / mins)),
-      acc: typed ? Math.round((this.correct / typed) * 100) : 100,
+      acc: due ? Math.round((this.correct / due) * 100) : 100,
+      keyAcc: typed ? Math.round((this.correct / typed) * 100) : 100,
     };
   }
 

@@ -26,7 +26,7 @@ export default function Game(p: Props) {
   const bump = () => setRev((r) => r + 1);
   const [active, setActive] = createSignal(-1);
   const [phase, setPhase] = createSignal<Phase>("ready");
-  const [live, setLive] = createSignal<Stats>({ wpm: 0, acc: 100 });
+  const [live, setLive] = createSignal<Stats>({ wpm: 0, acc: 100, keyAcc: 100 });
   const [clock, setClock] = createSignal(0);
   const [typing, setTyping] = createSignal(false);
 

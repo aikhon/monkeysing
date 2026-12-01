@@ -63,6 +63,22 @@ describe("Engine", () => {
     expect(result.total).toBe(10);
   });
 
+  it("acc counts missed letters, keyAcc only keystrokes", () => {
+    const engine = new Engine(parseLRC("[00:00.00]abcd\n[00:02.00]efgh"), 4, true);
+    engine.update(0);
+    typeAll(engine, "axbc"); // 3 correct, 1 error, "d" left
+    engine.update(2.1); // "d" is missed
+    expect(engine.stats(2.1)).toMatchObject({ acc: 60, keyAcc: 75 }); // 3/5 and 3/4
+    const result = engine.finish(3); // "efgh" missed too
+    expect(result.acc).toBe(33); // 3 / (3 + 1 + 5)
+    expect(result.keyAcc).toBe(75);
+  });
+
+  it("acc stays 100 before anything is due", () => {
+    const engine = new Engine(parseLRC("[00:01.00]abc"), 4, true);
+    expect(engine.stats(0.5)).toMatchObject({ acc: 100, keyAcc: 100 });
+  });
+
   it("records one sample per second and finishes with stats", () => {
     const engine = new Engine(parseLRC("[00:00.00]aaaaaaaaaa"), 10, true);
     engine.update(0);
