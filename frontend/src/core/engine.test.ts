@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { Engine, normKey, normalize } from "./engine";
+import { Engine, normKey, normalize, RHYTHM, SING_CPS, wordScore } from "./engine";
 import { parseLRC } from "./lrc";
 
-const typeAll = (engine: Engine, text: string) => {
-  for (const key of text) engine.key(key);
+const typeAll = (engine: Engine, text: string, now = 0) => {
+  for (const key of text) engine.key(key, now);
 };
 
 describe("normalization", () => {
@@ -36,11 +36,11 @@ describe("Engine", () => {
   it("stops on a wrong letter and counts the error", () => {
     const engine = new Engine(parseLRC("[00:00.00]abc"), 5, true);
     engine.update(0);
-    expect(engine.key("a")).toBe("ok");
-    expect(engine.key("x")).toBe("err");
+    expect(engine.key("a", 0)).toBe("ok");
+    expect(engine.key("x", 0)).toBe("err");
     expect(engine.current?.pos).toBe(1);
     expect(engine.current?.errAt.has(1)).toBe(true);
-    expect(engine.key("b")).toBe("ok");
+    expect(engine.key("b", 0)).toBe("ok");
     expect(engine.errors).toBe(1);
     expect(engine.correct).toBe(2);
   });
@@ -48,7 +48,7 @@ describe("Engine", () => {
   it("ignores a stray space at the start of a line", () => {
     const engine = new Engine(parseLRC("[00:00.00]ab"), 5, true);
     engine.update(0);
-    expect(engine.key(" ")).toBe("ignore");
+    expect(engine.key(" ", 0)).toBe("ignore");
     expect(engine.errors).toBe(0);
   });
 
@@ -93,5 +93,51 @@ describe("Engine", () => {
     expect(result.acc).toBe(100);
     expect(result.wpm).toBe(60);
     expect(result.consistency).toBe(100);
+  });
+});
+
+describe("rhythm", () => {
+  it("scores a word 1 inside the window and fades to 0 outside", () => {
+    expect(wordScore(0)).toBe(1);
+    expect(wordScore(-RHYTHM.early)).toBe(1);
+    expect(wordScore(RHYTHM.late)).toBe(1);
+    expect(wordScore(RHYTHM.late + RHYTHM.fade / 2)).toBeCloseTo(0.5);
+    expect(wordScore(-RHYTHM.early - RHYTHM.fade)).toBeCloseTo(0);
+    expect(wordScore(60)).toBe(0);
+  });
+
+  it("times words from enhanced LRC tags", () => {
+    const engine = new Engine(parseLRC("[00:01.00]<00:01.00>one <00:02.00>two"), 10, true);
+    const [one, two] = engine.lines[0].words;
+    expect(one).toMatchObject({ from: 0, to: 3, t0: 1 });
+    expect(one.t1).toBeCloseTo(1.75); // 3 of the 4 letters of "one " sung between 1 and 2
+    expect(two.t0).toBeCloseTo(2);
+    expect(two.t1).toBeCloseTo(2 + 3 / SING_CPS + 0.2);
+  });
+
+  it("spreads words at singing speed without tags, never past the next line", () => {
+    const engine = new Engine(parseLRC("[00:00.00]ab cd\n[00:02.00]" + "x".repeat(60) + "\n[00:03.00]end"), 10, true);
+    const [ab, cd] = engine.lines[0].words;
+    expect(ab.t1).toBeCloseTo(0.4); // the line takes max(1 s, 5 / SING_CPS)
+    expect(cd.t1).toBeCloseTo(1);
+    expect(engine.lines[1].words[0].t1).toBeCloseTo(3); // 5 s of singing, capped at the next line
+  });
+
+  it("averages word scores; untyped words count as 0 at the end", () => {
+    const engine = new Engine(parseLRC("[00:00.00]ab cd ef"), 10, true);
+    const [ab, cd] = engine.lines[0].words;
+    engine.update(0);
+    typeAll(engine, "ab", ab.t1); // on time
+    typeAll(engine, " cd", cd.t1 + RHYTHM.late + RHYTHM.fade / 2); // half late
+    const result = engine.finish(10); // "ef" never typed
+    expect(result.rhythm).toBe(50); // (1 + 0.5 + 0) / 3
+    expect(result.lines[0].rhythm).toBe(50);
+  });
+
+  it("live rhythm only counts settled words", () => {
+    const engine = new Engine(parseLRC("[00:00.00]ab"), 10, true);
+    engine.update(0);
+    expect(engine.stats(0.5).rhythm).toBe(100); // "ab" can still be typed in time
+    expect(engine.stats(5).rhythm).toBe(0); // its window has passed
   });
 });
