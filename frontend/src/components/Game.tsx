@@ -237,6 +237,10 @@ export default function Game(p: Props) {
           <span>{mmss(clock())}</span>
           <span>{live().wpm}</span>
           <span>{live().acc}%</span>
+          <span class="rhythm" data-tip="ритм: слова в такт песне">
+            <Icon name="music" />
+            {live().rhythm}%
+          </span>
           <span class="scratches" classList={{ bumped: (rev(), eng.scratches > 0) }}>
             <Icon name="disc" />
             {(rev(), eng.scratches)}

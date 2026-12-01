@@ -41,6 +41,10 @@ export default function Results(p: Props) {
             <div class="top">acc</div>
             <div class="bottom big" data-tip={`${r.correct} верно · ${r.errors} ошибок · ${r.missed} пропущено, key acc ${r.keyAcc}%`}>{r.acc}%</div>
           </div>
+          <div class="group">
+            <div class="top">ритм</div>
+            <div class="bottom big" data-tip="насколько вовремя набраны слова: 100% — в момент, когда их поют">{r.rhythm}%</div>
+          </div>
         </div>
         <Chart samples={r.samples} lineText={r.lineText} />
       </div>

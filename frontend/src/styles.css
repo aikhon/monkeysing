@@ -268,8 +268,8 @@ header, footer, .config-bar { transition: opacity 0.25s ease; }
   font-variant-numeric: tabular-nums; transition: opacity 0.25s ease;
 }
 .live-mini.hidden { opacity: 0; }
-.live-mini .scratches { display: inline-flex; align-items: center; gap: 0.25em; }
-.live-mini .scratches .icon { font-size: 0.7em; }
+.live-mini .scratches, .live-mini .rhythm { display: inline-flex; align-items: center; gap: 0.25em; }
+.live-mini .scratches .icon, .live-mini .rhythm .icon { font-size: 0.7em; }
 
 .lyrics {
   position: relative; height: 6.6em; overflow: hidden;
@@ -337,6 +337,7 @@ header, footer, .config-bar { transition: opacity 0.25s ease; }
 .stats-big .group .bottom.big { font-size: 4rem; line-height: 4rem; margin-bottom: 0.6rem; }
 .stats-big .group { animation: rise 0.4s var(--ease-out) both; }
 .stats-big .group + .group { animation-delay: 0.07s; }
+.stats-big .group + .group + .group { animation-delay: 0.14s; }
 @keyframes rise { from { opacity: 0; transform: translateY(0.5rem); } }
 .stats-row { display: grid; grid-template-columns: 1.6fr repeat(6, auto); gap: 1.5rem 2rem; align-items: start; }
 .stats-row .group { animation: rise 0.4s var(--ease-out) 0.12s both; }
