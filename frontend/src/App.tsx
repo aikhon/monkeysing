@@ -3,6 +3,7 @@ import { api, type Health, type TrackMeta } from "./api";
 import { Deck } from "./core/deck";
 import { makeDemo } from "./core/demo";
 import type { Result } from "./core/engine";
+import { recordId, submit, type Outcome } from "./core/records";
 import { looksLikeLRC, parseLRC, spreadPlain, type Line } from "./core/lrc";
 import { previewTheme, settings } from "./settings";
 import { focus, Icon, setFocus, toast, Toasts } from "./ui";
@@ -13,7 +14,8 @@ import SettingsPage from "./components/SettingsPage";
 import Vinyl from "./components/Vinyl";
 
 export interface LoadedTrack {
-  meta: { title: string; artists: string; cover: string | null; source: string };
+  /** key: stable id of the track for personal records */
+  meta: { key: string; title: string; artists: string; cover: string | null; source: string };
   lines: Line[];
   buffer: AudioBuffer;
   preview: boolean;
@@ -25,7 +27,7 @@ type Screen =
   | { name: "search" }
   | { name: "loading"; label: string }
   | { name: "game"; track: LoadedTrack; run: number }
-  | { name: "results"; track: LoadedTrack; result: Result }
+  | { name: "results"; track: LoadedTrack; result: Result; record: Outcome | null }
   | { name: "settings" };
 
 const FADE_MS = 125; // monkeytype's page transition speed
@@ -84,13 +86,13 @@ export default function App() {
     load(`${t.artists.join(", ")} — ${t.title}`, async () => {
       const [ly, au] = await Promise.all([api.lyrics(t.id), api.audio(t.id)]);
       const buffer = await deck.decode(au.data);
-      return prepare({ title: t.title, artists: t.artists.join(", "), cover: t.cover, source: ly.source }, ly.lrc, buffer, au.preview, ly.synced);
+      return prepare({ key: `ym:${t.id}`, title: t.title, artists: t.artists.join(", "), cover: t.cover, source: ly.source }, ly.lrc, buffer, au.preview, ly.synced);
     });
 
   const pickDemo = () =>
     load("twinkle twinkle little star", async () => {
       const { buffer, lrc } = await makeDemo();
-      return prepare({ title: "Twinkle, Twinkle, Little Star", artists: "demo · public domain", cover: null, source: "demo" }, lrc, buffer, false, true);
+      return prepare({ key: "demo", title: "Twinkle, Twinkle, Little Star", artists: "demo · public domain", cover: null, source: "demo" }, lrc, buffer, false, true);
     });
 
   const pickLocal = (audio: File, lrcFile: File) =>
@@ -99,7 +101,10 @@ export default function App() {
       const buffer = await deck.decode(buf);
       const ti = text.match(/^\[ti:(.*)\]/im)?.[1]?.trim();
       const ar = text.match(/^\[ar:(.*)\]/im)?.[1]?.trim();
-      return prepare({ title: ti || audio.name.replace(/\.[^.]+$/, ""), artists: ar || "локальный файл", cover: null, source: "local" }, text, buffer, false, looksLikeLRC(text));
+      const title = ti || audio.name.replace(/\.[^.]+$/, "");
+      const artists = ar || "локальный файл";
+      const key = `local:${title}|${artists}|${Math.round(buffer.duration)}`;
+      return prepare({ key, title, artists, cover: null, source: "local" }, text, buffer, false, looksLikeLRC(text));
     });
 
   const restart = (track: LoadedTrack) => {
@@ -107,6 +112,13 @@ export default function App() {
     deck.load(track.buffer);
     go({ name: "game", track: { ...track, settingsLabel: label() }, run: Date.now() });
   };
+  /** checks the run against the record once, so revisiting the results doesn't resubmit it */
+  function finished(track: LoadedTrack, result: Result) {
+    const record = result.complete ? submit(recordId(track.meta.key, settings.easy, track.preview), result) : null;
+    if (record?.isNew && record.previous) toast(`новый рекорд: ${record.score} (было ${record.previous.score})`, "success");
+    go({ name: "results", track, result, record });
+  }
+
   const home = () => {
     deck.stop();
     go({ name: "search" });
@@ -204,14 +216,14 @@ export default function App() {
               <Game
                 deck={deck}
                 track={s.track}
-                onFinish={(result) => go({ name: "results", track: s.track, result })}
+                onFinish={(result) => finished(s.track, result)}
                 onRestart={() => restart(s.track)}
                 onExit={home}
               />
             )}
           </Match>
           <Match when={is("results")} keyed>
-            {(s) => <Results track={s.track} result={s.result} onRestart={() => restart(s.track)} onExit={home} />}
+            {(s) => <Results track={s.track} result={s.result} record={s.record} onRestart={() => restart(s.track)} onExit={home} />}
           </Match>
           <Match when={is("settings")}>
             <SettingsPage onBack={() => go(back)} />

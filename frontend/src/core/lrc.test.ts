@@ -22,6 +22,35 @@ describe("parseLRC", () => {
     expect(parseLRC("[00:01.00]  one <00:01.50>two   three ")[0]?.text).toBe("one two three");
   });
 
+  it("keeps word timings from enhanced LRC", () => {
+    const [line] = parseLRC("[00:01.00]<00:01.00>one <00:01.50>two <00:02.25>three");
+    expect(line?.words).toEqual([
+      { t: 1, text: "one " },
+      { t: 1.5, text: "two " },
+      { t: 2.25, text: "three" },
+    ]);
+  });
+
+  it("gives untagged leading text the line time and supports syllables", () => {
+    const [line] = parseLRC("[00:04.00]oh <00:05.00>hel<00:05.40>lo");
+    expect(line?.text).toBe("oh hello");
+    expect(line?.words).toEqual([
+      { t: 4, text: "oh " },
+      { t: 5, text: "hel" },
+      { t: 5.4, text: "lo" },
+    ]);
+  });
+
+  it("shifts word timings by the offset tag", () => {
+    const [line] = parseLRC("[offset:+500]\n[00:02.00]<00:02.00>a <00:03.00>b");
+    expect(line?.words?.map((w) => w.t)).toEqual([1.5, 2.5]);
+  });
+
+  it("drops word timings on repeated lines and leaves plain lines without them", () => {
+    const lines = parseLRC("[00:01.00][00:09.00]<00:01.00>la <00:01.50>la\n[00:05.00]plain");
+    expect(lines.every((l) => !l.words)).toBe(true);
+  });
+
   it("applies the offset tag (positive = earlier)", () => {
     expect(parseLRC("[offset:+500]\n[00:02.00]hi")[0]?.t).toBe(1.5);
   });

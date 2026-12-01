@@ -26,7 +26,7 @@ export default function Game(p: Props) {
   const bump = () => setRev((r) => r + 1);
   const [active, setActive] = createSignal(-1);
   const [phase, setPhase] = createSignal<Phase>("ready");
-  const [live, setLive] = createSignal<Stats>({ wpm: 0, acc: 100 });
+  const [live, setLive] = createSignal<Stats>({ wpm: 0, acc: 100, keyAcc: 100, rhythm: 100 });
   const [clock, setClock] = createSignal(0);
   const [typing, setTyping] = createSignal(false);
 
@@ -150,7 +150,7 @@ export default function Game(p: Props) {
     setTyping(true);
     clearTimeout(typingTimer);
     typingTimer = window.setTimeout(() => setTyping(false), 600);
-    const r = eng.key(normKey(e.key, settings.easy));
+    const r = eng.key(normKey(e.key, settings.easy), lyricNow());
     if (r === "ignore") return;
     bump();
     if (r === "err") onError();
@@ -237,6 +237,10 @@ export default function Game(p: Props) {
           <span>{mmss(clock())}</span>
           <span>{live().wpm}</span>
           <span>{live().acc}%</span>
+          <span class="rhythm" data-tip="ритм: слова в такт песне">
+            <Icon name="music" />
+            {live().rhythm}%
+          </span>
           <span class="scratches" classList={{ bumped: (rev(), eng.scratches > 0) }}>
             <Icon name="disc" />
             {(rev(), eng.scratches)}
