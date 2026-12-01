@@ -25,10 +25,24 @@ export function normKey(k: string, easy: boolean): string {
   return easy ? k.toLowerCase().replace("ё", "е") : k;
 }
 
+/** a word of the target with the window in which it is sung */
+export interface Word {
+  /** target index of its first letter */
+  from: number;
+  /** target index after its last letter */
+  to: number;
+  /** sung from t0 to t1, seconds */
+  t0: number;
+  t1: number;
+  /** lyric time when its last letter was typed, -1 = not yet */
+  doneAt: number;
+}
+
 export interface GameLine {
   t: number;
   end: number;
   target: string;
+  words: Word[];
   pos: number;
   errors: number;
   errAt: Set<number>;
@@ -36,9 +50,75 @@ export interface GameLine {
   closed: boolean;
 }
 
+/** how fast lyrics are sung when the LRC has no word timings, letters per second */
+export const SING_CPS = 12;
+
+/**
+ * Rhythm window, seconds relative to the moment a word finishes being sung:
+ * finishing it from `early` before to `late` after scores 1, then the score
+ * falls linearly to 0 over `fade`.
+ */
+export const RHYTHM = { early: 0.35, late: 0.6, fade: 1.2 };
+
+export function wordScore(delta: number): number {
+  const off = delta < -RHYTHM.early ? -RHYTHM.early - delta : delta > RHYTHM.late ? delta - RHYTHM.late : 0;
+  return Math.max(0, 1 - off / RHYTHM.fade);
+}
+
+/**
+ * Maps a position in the line (0..1 of its length) to the time it is sung:
+ * piecewise linear through the word timings if the LRC has them, otherwise
+ * a steady SING_CPS from the line start. Never runs past the next line.
+ */
+function singTimeline(l: Line, end: number): (frac: number) => number {
+  const pts: [number, number][] = [];
+  const total = l.words?.reduce((s, w) => s + w.text.length, 0) ?? 0;
+  if (l.words && total) {
+    let at = 0;
+    for (const w of l.words) {
+      pts.push([at / total, Math.min(end, Math.max(w.t, pts.at(-1)?.[1] ?? w.t))]);
+      at += w.text.length;
+    }
+    const last = l.words[l.words.length - 1];
+    pts.push([1, Math.min(end, Math.max(pts.at(-1)![1], last.t + last.text.trim().length / SING_CPS + 0.2))]);
+  } else {
+    pts.push([0, l.t], [1, Math.min(end, l.t + Math.max(1, l.text.length / SING_CPS))]);
+  }
+  return (f) => {
+    let i = 1;
+    while (i < pts.length - 1 && pts[i][0] < f) i++;
+    const [f0, t0] = pts[i - 1];
+    const [f1, t1] = pts[i];
+    return f1 > f0 ? t0 + ((t1 - t0) * (f - f0)) / (f1 - f0) : t1;
+  };
+}
+
+/** splits the typed target into words and gives each its sung window */
+function wordsOf(target: string, l: Line, end: number): Word[] {
+  if (!target) return [];
+  const at = singTimeline(l, end);
+  return [...target.matchAll(/[^ ]+/g)].map((m) => ({
+    from: m.index,
+    to: m.index + m[0].length,
+    t0: at(m.index / target.length),
+    t1: at((m.index + m[0].length) / target.length),
+    doneAt: -1,
+  }));
+}
+
+/** words whose result is known at `now`: typed, or their window has fully passed */
+function settled(w: Word, now: number): boolean {
+  return w.doneAt >= 0 || now > w.t1 + RHYTHM.late + RHYTHM.fade;
+}
+
 export interface Stats {
   wpm: number;
+  /** song accuracy: correct / (correct + errors + missed), so skipped lines count */
   acc: number;
+  /** keystroke accuracy like monkeytype: correct / (correct + errors) */
+  keyAcc: number;
+  /** how in time with the singing the words were typed, 0..100 (see RHYTHM) */
+  rhythm: number;
 }
 
 export interface Sample {
@@ -54,6 +134,8 @@ export interface Sample {
 }
 
 export interface Result extends Stats {
+  /** every lyric line came up: the song was played to the end, not cut short */
+  complete: boolean;
   raw: number;
   consistency: number;
   correct: number;
@@ -64,7 +146,7 @@ export interface Result extends Stats {
   time: number;
   samples: Sample[];
   lineText: string[];
-  lines: { text: string; pct: number; errors: number }[];
+  lines: { text: string; pct: number; errors: number; rhythm: number }[];
 }
 
 /** monkeytype's consistency: kogasa of the coefficient of variation */
@@ -97,16 +179,11 @@ export class Engine {
   private secErr = 0;
 
   constructor(lines: Line[], duration: number, easy: boolean) {
-    this.lines = lines.map((l, i) => ({
-      t: l.t,
-      end: lines[i + 1]?.t ?? duration,
-      target: normalize(l.text, easy),
-      pos: 0,
-      errors: 0,
-      errAt: new Set(),
-      seen: false,
-      closed: false,
-    }));
+    this.lines = lines.map((l, i) => {
+      const end = lines[i + 1]?.t ?? duration;
+      const target = normalize(l.text, easy);
+      return { t: l.t, end, target, words: wordsOf(target, l, end), pos: 0, errors: 0, errAt: new Set<number>(), seen: false, closed: false };
+    });
     this.startT = this.lines.find((l) => l.target)?.t ?? 0;
   }
 
@@ -132,13 +209,16 @@ export class Engine {
     return this.lines[this.active];
   }
 
-  key(k: string): KeyResult {
+  /** `now` is lyric time, used to time words for the rhythm score */
+  key(k: string, now: number): KeyResult {
     const l = this.current;
     if (!l || !l.target || l.pos >= l.target.length) return "ignore";
     if (k === l.target[l.pos]) {
       l.pos++;
       this.correct++;
       this.secTyped++;
+      const w = l.words.find((w) => w.to === l.pos);
+      if (w) w.doneAt = now;
       return "ok";
     }
     // don't punish a stray space at the very start of a line
@@ -154,10 +234,31 @@ export class Engine {
   stats(now: number): Stats {
     const mins = Math.max(now - this.startT, 1) / 60;
     const typed = this.correct + this.errors;
+    const due = typed + this.missed;
     return {
       wpm: Math.max(0, Math.round(this.correct / 5 / mins)),
-      acc: typed ? Math.round((this.correct / typed) * 100) : 100,
+      acc: due ? Math.round((this.correct / due) * 100) : 100,
+      keyAcc: typed ? Math.round((this.correct / typed) * 100) : 100,
+      rhythm: this.rhythm(now, false),
     };
+  }
+
+  /**
+   * Average word score in percent over words that are settled at `now`
+   * (all words of seen lines when `final`). Untyped words score 0.
+   */
+  rhythm(now: number, final: boolean, lines: GameLine[] = this.lines): number {
+    let sum = 0;
+    let n = 0;
+    for (const l of lines) {
+      if (!l.seen) continue;
+      for (const w of l.words) {
+        if (!final && !settled(w, now)) continue;
+        sum += w.doneAt >= 0 ? wordScore(w.doneAt - w.t1) : 0;
+        n++;
+      }
+    }
+    return n ? Math.round((sum / n) * 100) : 100;
   }
 
   /** call every frame; records one sample per elapsed second */
@@ -187,6 +288,8 @@ export class Engine {
     const singing = this.samples.filter((s) => this.lines[s.line]?.target).map((s) => s.raw);
     return {
       ...this.stats(now),
+      rhythm: this.rhythm(now, true),
+      complete: this.lines.every((l) => l.seen || !l.target),
       raw: Math.round(typed / 5 / (Math.max(elapsed, 1) / 60)),
       consistency: consistency(singing),
       samples: this.samples,
@@ -197,7 +300,7 @@ export class Engine {
       missed: this.missed,
       total: seen.reduce((s, l) => s + l.target.length, 0),
       time: Math.max(0, now - this.startT),
-      lines: seen.map((l) => ({ text: l.target, pct: l.pos / l.target.length, errors: l.errors })),
+      lines: seen.map((l) => ({ text: l.target, pct: l.pos / l.target.length, errors: l.errors, rhythm: this.rhythm(now, true, [l]) })),
     };
   }
 }

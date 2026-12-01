@@ -7,6 +7,9 @@ Make a typo and the record gets scratched, like a DJ yanking the vinyl back.
 - The scratch is made from the track itself: the last ~0.26 s played backwards, then forwards, with a wobbling speed while the music ducks
 - Stop-on-letter typing, easy (no case, no punctuation) or strict mode, lyrics offset in ms
 - monkeytype-style UI: themes, fonts, custom background, focus mode, live stats, a wpm/raw/errors chart on the result screen
+- Karaoke-aware stats: accuracy counts the lyrics you let slip by, and a rhythm score rates how close to the
+  singing you type each word (word timings from enhanced LRC, or estimated per line)
+- Personal records per track and mode, kept in your browser
 - A built-in demo track synthesized in the browser, no backend needed
 
 ## Run it
