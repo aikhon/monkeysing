@@ -1,15 +1,45 @@
+export interface Chunk {
+  /** when this piece starts being sung, seconds */
+  t: number;
+  /** raw text of the piece (a word or a syllable), spaces included */
+  text: string;
+}
+
 export interface Line {
   /** start time, seconds */
   t: number;
   /** empty string = instrumental break */
   text: string;
+  /** word/syllable timings from enhanced LRC (<mm:ss.xx> tags), if the line has them */
+  words?: Chunk[];
 }
 
 const TIME_TAG = /\[(\d+):(\d+(?:[.:]\d+)?)\]/g;
+const WORD_TAG = /<(\d+):(\d+(?:[.:]\d+)?)>/g;
+
+const seconds = (m: string, s: string) => Number(m) * 60 + parseFloat(s.replace(":", "."));
+const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Splits a line body at its <mm:ss.xx> tags; text before the first tag starts at the line time. */
+function chunks(body: string, lineT: number, offset: number): Chunk[] | undefined {
+  const tags = [...body.matchAll(WORD_TAG)];
+  if (!tags.length) return undefined;
+  const out: Chunk[] = [];
+  const head = body.slice(0, tags[0].index);
+  if (head.trim()) out.push({ t: lineT, text: head });
+  tags.forEach((m, i) => {
+    const text = body.slice(m.index + m[0].length, tags[i + 1]?.index ?? body.length);
+    const t = Math.max(lineT, seconds(m[1], m[2]) - offset);
+    if (text) out.push({ t, text: text.replace(/\s+/g, " ") });
+  });
+  return out.some((c) => c.text.trim()) ? out : undefined;
+}
 
 /**
  * Parses LRC: multiple time tags per line, metadata tags ([ar:], [ti:], ...) ignored,
- * word-level tags <mm:ss.xx> stripped, [offset:±ms] respected.
+ * [offset:±ms] respected. Word-level tags <mm:ss.xx> are removed from the text but
+ * kept as `words` timings (only for lines with a single time tag: in a repeated
+ * line they would point at the first occurrence).
  */
 export function parseLRC(src: string): Line[] {
   const out: Line[] = [];
@@ -22,14 +52,12 @@ export function parseLRC(src: string): Line[] {
     }
     const tags = [...raw.matchAll(TIME_TAG)];
     if (!tags.length) continue;
-    const text = raw
-      .replace(/\[[^\]]*\]/g, "")
-      .replace(/<[^>]*>/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
+    const body = raw.replace(/\[[^\]]*\]/g, "");
+    const text = tidy(body.replace(WORD_TAG, ""));
     for (const m of tags) {
-      const t = Number(m[1]) * 60 + parseFloat(m[2].replace(":", ".")) - offset;
-      out.push({ t: Math.max(0, t), text });
+      const t = Math.max(0, seconds(m[1], m[2]) - offset);
+      const words = text && tags.length === 1 ? chunks(body, t, offset) : undefined;
+      out.push(words ? { t, text, words } : { t, text });
     }
   }
   out.sort((a, b) => a.t - b.t);
