@@ -3,6 +3,7 @@ import { api, type Health, type TrackMeta } from "./api";
 import { Deck } from "./core/deck";
 import { makeDemo } from "./core/demo";
 import type { Result } from "./core/engine";
+import { recordId, submit, type Outcome } from "./core/records";
 import { looksLikeLRC, parseLRC, spreadPlain, type Line } from "./core/lrc";
 import { previewTheme, settings } from "./settings";
 import { focus, Icon, setFocus, toast, Toasts } from "./ui";
@@ -26,7 +27,7 @@ type Screen =
   | { name: "search" }
   | { name: "loading"; label: string }
   | { name: "game"; track: LoadedTrack; run: number }
-  | { name: "results"; track: LoadedTrack; result: Result }
+  | { name: "results"; track: LoadedTrack; result: Result; record: Outcome | null }
   | { name: "settings" };
 
 const FADE_MS = 125; // monkeytype's page transition speed
@@ -111,6 +112,13 @@ export default function App() {
     deck.load(track.buffer);
     go({ name: "game", track: { ...track, settingsLabel: label() }, run: Date.now() });
   };
+  /** checks the run against the record once, so revisiting the results doesn't resubmit it */
+  function finished(track: LoadedTrack, result: Result) {
+    const record = result.complete ? submit(recordId(track.meta.key, settings.easy, track.preview), result) : null;
+    if (record?.isNew && record.previous) toast(`новый рекорд: ${record.score} (было ${record.previous.score})`, "success");
+    go({ name: "results", track, result, record });
+  }
+
   const home = () => {
     deck.stop();
     go({ name: "search" });
@@ -208,14 +216,14 @@ export default function App() {
               <Game
                 deck={deck}
                 track={s.track}
-                onFinish={(result) => go({ name: "results", track: s.track, result })}
+                onFinish={(result) => finished(s.track, result)}
                 onRestart={() => restart(s.track)}
                 onExit={home}
               />
             )}
           </Match>
           <Match when={is("results")} keyed>
-            {(s) => <Results track={s.track} result={s.result} onRestart={() => restart(s.track)} onExit={home} />}
+            {(s) => <Results track={s.track} result={s.result} record={s.record} onRestart={() => restart(s.track)} onExit={home} />}
           </Match>
           <Match when={is("settings")}>
             <SettingsPage onBack={() => go(back)} />

@@ -1,5 +1,6 @@
-import { onCleanup, onMount } from "solid-js";
+import { onCleanup, onMount, Show } from "solid-js";
 import type { Result } from "../core/engine";
+import { score, type Outcome } from "../core/records";
 import type { LoadedTrack } from "../App";
 import { Icon } from "../ui";
 import Chart from "./Chart";
@@ -8,6 +9,8 @@ import { mmss } from "./Search";
 interface Props {
   track: LoadedTrack;
   result: Result;
+  /** null: the run was cut short, so it doesn't count for records */
+  record: Outcome | null;
   onRestart: () => void;
   onExit: () => void;
 }
@@ -26,6 +29,17 @@ export default function Results(p: Props) {
   };
   onMount(() => window.addEventListener("keydown", onKey));
   onCleanup(() => window.removeEventListener("keydown", onKey));
+
+  const runScore = p.record?.score ?? score(r);
+  const scoreTip = "wpm × acc × (0.5 + ритм / 2)";
+  const best = () => p.record?.best;
+  const recordLine = () => {
+    const rec = p.record;
+    if (!rec) return "трек не доигран, рекорд не засчитан";
+    if (rec.isNew) return rec.previous ? `было ${rec.previous.score}` : "первый заход";
+    const b = rec.best!;
+    return `рекорд ${b.score} · ${b.wpm} wpm · ${b.acc}% · ритм ${b.rhythm}%`;
+  };
 
   const completion = r.total ? Math.round((r.correct / r.total) * 100) : 0;
 
@@ -77,6 +91,19 @@ export default function Results(p: Props) {
         <div class="group">
           <div class="top">допето</div>
           <div class="bottom">{completion}%</div>
+        </div>
+        <div class="group score">
+          <div class="top">счёт</div>
+          <div class="bottom" data-tip={scoreTip}>
+            {runScore}
+            <Show when={p.record?.isNew}>
+              <span class="pb" data-tip={best() ? new Date(best()!.date).toLocaleString() : undefined}>
+                <Icon name="crown" />
+                рекорд
+              </span>
+            </Show>
+          </div>
+          <div class="record-line">{recordLine()}</div>
         </div>
         <div class="group">
           <div class="top">скретчи</div>
