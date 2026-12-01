@@ -96,6 +96,18 @@ describe("Engine", () => {
   });
 });
 
+describe("complete", () => {
+  it("is true only when every lyric line came up", () => {
+    const lrc = parseLRC("[00:00.00]a\n[00:02.00]\n[00:04.00]b");
+    const cut = new Engine(lrc, 6, true);
+    cut.update(0);
+    expect(cut.finish(1).complete).toBe(false);
+    const full = new Engine(lrc, 6, true);
+    full.update(5);
+    expect(full.finish(6).complete).toBe(true);
+  });
+});
+
 describe("rhythm", () => {
   it("scores a word 1 inside the window and fades to 0 outside", () => {
     expect(wordScore(0)).toBe(1);

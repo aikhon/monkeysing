@@ -134,6 +134,8 @@ export interface Sample {
 }
 
 export interface Result extends Stats {
+  /** every lyric line came up: the song was played to the end, not cut short */
+  complete: boolean;
   raw: number;
   consistency: number;
   correct: number;
@@ -287,6 +289,7 @@ export class Engine {
     return {
       ...this.stats(now),
       rhythm: this.rhythm(now, true),
+      complete: this.lines.every((l) => l.seen || !l.target),
       raw: Math.round(typed / 5 / (Math.max(elapsed, 1) / 60)),
       consistency: consistency(singing),
       samples: this.samples,
