@@ -22,6 +22,8 @@ npm install
 npm run dev
 ```
 
+want it on a server, just for you? [DEPLOY.md](DEPLOY.md): docker, cloudflare tunnel + access, no open ports.
+
 ## stats
 
 acc counts the lines you let slip by. rhythm is how close to the singing you type each word.
