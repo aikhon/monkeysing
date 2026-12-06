@@ -1,0 +1,11 @@
+# never bake secrets or local builds into the image
+**/.env
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/*.log
+**/*.mp3
+**/*.lrc
+.git
+CONTEXT*.md
