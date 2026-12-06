@@ -1,0 +1,46 @@
+# Owner-only deploy: app + Cloudflare Tunnel, no ports published. See DEPLOY.md.
+# Values come from ./.env (copy deploy.env.example); each container gets only what it needs.
+name: monkeysing
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    build: .
+    environment:
+      YANDEX_MUSIC_TOKEN: ${YANDEX_MUSIC_TOKEN:?set YANDEX_MUSIC_TOKEN in .env}
+      # fail closed: no Access settings, no start
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?set CF_ACCESS_TEAM_DOMAIN in .env}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:?set CF_ACCESS_AUD in .env}
+      REQUIRE_CF_ACCESS: "1"
+      AUDIO_RATE_LIMIT: ${AUDIO_RATE_LIMIT:-50}
+      AUDIO_CACHE_SIZE: ${AUDIO_CACHE_SIZE:-4}
+      CORS_ORIGINS: "" # frontend and API share one origin
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging: *logging
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN:?set CF_TUNNEL_TOKEN in .env}
+    mem_limit: 64m
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_healthy }
+    logging: *logging
