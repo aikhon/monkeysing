@@ -37,11 +37,15 @@ Revoke it at https://id.yandex.ru/security if it leaks.
 | `AUDIO_CACHE_SIZE` | `4` | tracks kept in RAM (~8 MB each) |
 | `STATIC_DIR` | — | serve a built frontend at `/` |
 | `AUDIO_RATE_LIMIT` | `50` | Yandex audio downloads per rolling hour, `0` = off; over it `/audio` answers `429` |
+| `CF_ACCESS_TEAM_DOMAIN` | — | with `CF_ACCESS_AUD`: verify the Cloudflare Access JWT on every request but `/healthz`, else `403` |
+| `CF_ACCESS_AUD` | — | Access application AUD tag |
+| `REQUIRE_CF_ACCESS` | — | `1`: only require the `Cf-Access-Jwt-Assertion` header to be present |
 
 ## API
 
 | Endpoint | Response |
 |---|---|
+| `GET /healthz` | `{ok}`, liveness only, never gated |
 | `GET /api/health` | `{ok, yandex, plus}` |
 | `GET /api/search?q=&page=` | `{total, page, tracks: Track[]}` |
 | `GET /api/track/{id}` | `Track` |

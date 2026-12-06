@@ -6,6 +6,7 @@ in-memory LRU for the lifetime of the process.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -14,6 +15,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
+import jwt
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +33,11 @@ AUDIO_CACHE_SIZE = int(os.getenv("AUDIO_CACHE_SIZE", "4"))
 STATIC_DIR = os.getenv("STATIC_DIR", "")
 # Tracks downloaded from Yandex per rolling hour (cache hits are free), 0 = no limit
 AUDIO_RATE_LIMIT = int(os.getenv("AUDIO_RATE_LIMIT", "50"))
+# Behind Cloudflare Access: team domain (myteam.cloudflareaccess.com) + application AUD tag
+# turn on full JWT checks; REQUIRE_CF_ACCESS=1 alone only demands that the header is there.
+CF_ACCESS_TEAM_DOMAIN = os.getenv("CF_ACCESS_TEAM_DOMAIN", "").strip().removeprefix("https://").rstrip("/")
+CF_ACCESS_AUD = os.getenv("CF_ACCESS_AUD", "").strip()
+REQUIRE_CF_ACCESS = os.getenv("REQUIRE_CF_ACCESS", "").strip().lower() in ("1", "true", "yes")
 
 
 
@@ -84,6 +91,46 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["X-Preview", "Content-Length"],
 )
+
+
+CF_JWT_HEADER = "Cf-Access-Jwt-Assertion"
+OPEN_PATHS = {"/healthz"}  # the container healthcheck calls it from inside, without Access
+cf_jwks = (
+    jwt.PyJWKClient(f"https://{CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs")
+    if CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD
+    else None
+)
+if REQUIRE_CF_ACCESS and not cf_jwks:
+    log.warning("REQUIRE_CF_ACCESS without CF_ACCESS_TEAM_DOMAIN/CF_ACCESS_AUD: only checking that %s is present", CF_JWT_HEADER)
+
+
+def verify_cf_jwt(token: str) -> dict:
+    """Signature (team's rotating keys, cached by PyJWKClient), audience, issuer and expiry."""
+    key = cf_jwks.get_signing_key_from_jwt(token)
+    return jwt.decode(
+        token,
+        key.key,
+        algorithms=["RS256"],
+        audience=CF_ACCESS_AUD,
+        issuer=f"https://{CF_ACCESS_TEAM_DOMAIN}",
+        options={"require": ["exp", "iat", "aud", "iss"]},
+    )
+
+
+@app.middleware("http")
+async def cloudflare_access(request: Request, call_next):
+    """Second lock behind Cloudflare Access: if Access gets switched off, requests still bounce here."""
+    if (cf_jwks or REQUIRE_CF_ACCESS) and request.url.path not in OPEN_PATHS:
+        token = request.headers.get(CF_JWT_HEADER)
+        if not token:
+            return JSONResponse({"detail": "Cloudflare Access required"}, status_code=403)
+        if cf_jwks:
+            try:
+                await asyncio.to_thread(verify_cf_jwt, token)  # key fetch is blocking urllib
+            except (jwt.InvalidTokenError, jwt.PyJWKClientError) as e:
+                log.warning("rejected Cloudflare Access token: %s", e)
+                return JSONResponse({"detail": "invalid Cloudflare Access token"}, status_code=403)
+    return await call_next(request)
 
 
 @app.exception_handler(YandexMusicError)
