@@ -95,6 +95,12 @@ def ym() -> ClientAsync:
     return state["ym"]
 
 
+@app.get("/healthz", include_in_schema=False)
+async def healthz():
+    """Liveness probe for the container healthcheck: no Yandex calls, always 200 while the process is up."""
+    return {"ok": True}
+
+
 @app.get("/api/health")
 async def health():
     client = state.get("ym")
