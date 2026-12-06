@@ -36,6 +36,7 @@ Revoke it at https://id.yandex.ru/security if it leaks.
 | `CORS_ORIGINS` | `*` | comma-separated origins |
 | `AUDIO_CACHE_SIZE` | `4` | tracks kept in RAM (~8 MB each) |
 | `STATIC_DIR` | — | serve a built frontend at `/` |
+| `AUDIO_RATE_LIMIT` | `50` | Yandex audio downloads per rolling hour, `0` = off; over it `/audio` answers `429` |
 
 ## API
 

@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import logging
 import os
-from collections import OrderedDict
+import time
+from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -28,6 +29,8 @@ TOKEN = os.getenv("YANDEX_MUSIC_TOKEN", "").strip()
 CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
 AUDIO_CACHE_SIZE = int(os.getenv("AUDIO_CACHE_SIZE", "4"))
 STATIC_DIR = os.getenv("STATIC_DIR", "")
+# Tracks downloaded from Yandex per rolling hour (cache hits are free), 0 = no limit
+AUDIO_RATE_LIMIT = int(os.getenv("AUDIO_RATE_LIMIT", "50"))
 
 
 
@@ -232,6 +235,29 @@ async def relay(upstream: httpx.Response, track_id: str, mime: str, preview: boo
     audio_cache.put(track_id, (b"".join(chunks), mime, preview))
 
 
+audio_downloads: deque[float] = deque()
+
+
+def take_download_slot() -> None:
+    """In-memory sliding window over the last hour of Yandex downloads, shared by all clients.
+
+    It caps how much the owner's token can be used to pull tracks, whoever is asking.
+    """
+    if AUDIO_RATE_LIMIT <= 0:
+        return
+    now = time.monotonic()
+    while audio_downloads and now - audio_downloads[0] >= 3600:
+        audio_downloads.popleft()
+    if len(audio_downloads) >= AUDIO_RATE_LIMIT:
+        retry = int(3600 - (now - audio_downloads[0])) + 1
+        raise HTTPException(
+            429,
+            f"audio limit: {AUDIO_RATE_LIMIT} tracks per hour, try again in {retry // 60 + 1} min",
+            headers={"Retry-After": str(retry)},
+        )
+    audio_downloads.append(now)
+
+
 @app.get("/api/track/{track_id}/audio")
 async def track_audio(track_id: str):
     """Whole audio file (for decodeAudioData), streamed through. X-Preview: 1 if only a ~30 s preview."""
@@ -239,6 +265,7 @@ async def track_audio(track_id: str):
         data, mime, preview = hit
         return Response(data, media_type=mime, headers=audio_headers(preview))
 
+    take_download_slot()
     infos = await (await get_track(track_id)).get_download_info_async()
     if not infos:
         raise HTTPException(404, "no download info")
